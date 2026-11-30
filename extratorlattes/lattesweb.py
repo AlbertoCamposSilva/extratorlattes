@@ -3,7 +3,6 @@
 import requests
 import os
 import json
-from urllib.parse import urlparse, parse_qs
 import time
 from datetime import datetime, timedelta
 from extratorlattes.lattes import Lattes
@@ -179,57 +178,27 @@ class LattesDownloader(Lattes):
                 print("[ID Interno] Aviso: Nenhum ID de 16 dígitos informado para conversão.")
             return None
 
-        url_curta = f"http://lattes.cnpq.br/{target_id}"
+        url_espelho = f"http://buscacv.cnpq.br/buscacv/rest/espelhocurriculo/{target_id}"
         if self.verbose:
-            print(f"[ID Interno] Etapa 1/2: Solicitando redirecionamento para resolver o ID alfanumérico em '{url_curta}'...")
+            print(f"[ID Interno] Consultando o espelho do currículo em '{url_espelho}'...")
         try:
-            # stream=True para ler apenas o cabeçalho de redirecionamento
-            response = self.session.get(url_curta, allow_redirects=True, timeout=10, stream=True)
-            url_final = response.url
-            if self.verbose:
-                print(f"[ID Interno] Etapa 2/2: Redirecionado com sucesso. URL de destino: '{url_final}'")
-            query = parse_qs(urlparse(url_final).query)
-            id_interno = query.get('id', [None])[0]
+            response = self.session.get(url_espelho, timeout=15)
+            if response.status_code == 404:
+                if self.verbose:
+                    print("[ID Interno] Aviso: CV inexistente ou oculto (HTTP 404).")
+                return None
+            response.raise_for_status()
+            id_interno = response.json().get('cod_rh_cript_s')
             if self.verbose:
                 if id_interno:
                     print(f"[ID Interno] ID alfanumérico interno resolvido com êxito: {id_interno}")
                 else:
-                    print("[ID Interno] Aviso: Parâmetro 'id' ausente na URL (currículo possivelmente inexistente ou oculto).")
-            return id_interno
+                    print("[ID Interno] Aviso: campo 'cod_rh_cript_s' ausente na resposta do espelho.")
+            return id_interno or None
         except Exception as e:
             if self.verbose:
                 print(f"[ID Interno] Erro ao tentar resolver ID interno para {target_id}: {e}")
             return None
-
-    def _resolver_id_interno_buscacv(self, id_16_digitos=None):
-        """Tenta resolver o ID interno alfanumérico via API do BuscaCV corporativo autenticado."""
-        target_id = id_16_digitos if id_16_digitos else self.id_lattes
-        if not target_id:
-            return None
-        try:
-            url_busca = "http://buscacv.cnpq.br/buscacv/rest/consultasimplificada/"
-            payload = {
-                "filtros": [{
-                    "label": "nome",
-                    "normalizador": "sufixoParcial",
-                    "conteudo": str(target_id)
-                }]
-            }
-            resp = self.session.post(url_busca, json=payload, timeout=15)
-            if resp.status_code == 200:
-                data = resp.json()
-                if data and isinstance(data, list) and len(data) > 0:
-                    docs = data[0].get("docs", [])
-                    if docs and len(docs) > 0:
-                        id_encontrado = docs[0].get("id") or docs[0].get("idCurriculo")
-                        if id_encontrado:
-                            if self.verbose:
-                                print(f"[BuscaCV Interno] ID interno resolvido via busca simplificada: {id_encontrado}")
-                            return id_encontrado
-        except Exception as e:
-            if self.verbose:
-                print(f"[BuscaCV Interno] Falha na busca simplificada por {target_id}: {e}")
-        return None
 
     def get_zip_from_REST(self, set_auto_save=None, path=None, modo_versao=None):
         """
@@ -274,8 +243,6 @@ class LattesDownloader(Lattes):
                     if sucesso_login:
                         print("  [LATTES INTERNO] Login interno realizado com sucesso (HTTP 200).")
                         id_interno = self.get_id_interno()
-                        if not id_interno:
-                            id_interno = self._resolver_id_interno_buscacv(self.id_lattes)
                 else:
                     if self.verbose:
                         print("[Download REST] Aviso: Credenciais INTRANET não encontradas para tentar login em CV restrito.")
