@@ -851,14 +851,21 @@ class Lattes:
             self.data_atualizacao = self.lattes_dados_gerais['data_atualizacao'].replace(
                 tzinfo=timezone.utc)
 
-    def _parse_date(self, date_str, fmt='%d/%m/%Y'):
-        """Helper interno para conversão segura de datas."""
+    def _parse_date(self, date_str, fmt=None):
+        """Helper interno para conversão segura de datas.
+
+        O XML/JSON do Lattes traz as datas de DADOS-GERAIS como DDMMAAAA (ex.: '18111999'); aceita também
+        DD/MM/AAAA. Com `fmt`, tenta esse formato primeiro. Valor vazio ou inválido devolve None.
+        """
         if not date_str:
             return None
-        try:
-            return datetime.strptime(date_str, fmt).date()
-        except ValueError:
-            return None
+        date_str = str(date_str).strip()
+        for formato in ([fmt] if fmt else []) + ['%d%m%Y', '%d/%m/%Y']:
+            try:
+                return datetime.strptime(date_str, formato).date()
+            except ValueError:
+                continue
+        return None
 
     def get_dados_gerais(self):
         """
@@ -890,6 +897,10 @@ class Lattes:
         self.lattes_dados_gerais['data_nascimento'] = self._parse_date(
             dados_gerais_json.get('@DATA-NASCIMENTO'))
         self.lattes_dados_gerais['sexo'] = dados_gerais_json.get('@SEXO')
+        # Versão do CV: privada se trouxe CPF, sexo ou raça/cor (mesmo vazios); senão pública.
+        self.lattes_dados_gerais['versao_cv'] = (
+            'privada' if any(k in dados_gerais_json for k in ('@CPF', '@SEXO', '@RACA-OU-COR')) else 'publica'
+        )
         self.lattes_dados_gerais['numero_identidade'] = dados_gerais_json.get(
             '@NUMERO-IDENTIDADE')
         self.lattes_dados_gerais['orgao_emissor_identidade'] = dados_gerais_json.get(

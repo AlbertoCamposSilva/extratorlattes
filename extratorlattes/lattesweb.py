@@ -184,6 +184,7 @@ class LattesDownloader(Lattes):
         try:
             response = self.session.get(url_espelho, timeout=15)
             if response.status_code == 404:
+                self.ocorrencia = "CV inexistente ou oculto no BuscaCV (HTTP 404)."
                 if self.verbose:
                     print("[ID Interno] Aviso: CV inexistente ou oculto (HTTP 404).")
                 return None
@@ -194,8 +195,11 @@ class LattesDownloader(Lattes):
                     print(f"[ID Interno] ID alfanumérico interno resolvido com êxito: {id_interno}")
                 else:
                     print("[ID Interno] Aviso: campo 'cod_rh_cript_s' ausente na resposta do espelho.")
+            if not id_interno:
+                self.ocorrencia = "Campo 'cod_rh_cript_s' ausente na resposta do espelho."
             return id_interno or None
         except Exception as e:
+            self.ocorrencia = f"Erro ao consultar espelho do currículo ({type(e).__name__}: {e})"
             if self.verbose:
                 print(f"[ID Interno] Erro ao tentar resolver ID interno para {target_id}: {e}")
             return None
@@ -236,14 +240,21 @@ class LattesDownloader(Lattes):
                     if self.verbose:
                         print(f"[Download REST] Currículo restrito/oculto detectado, mas login em cooldown (~{minutos_restantes} min restantes).")
 
-            if not em_cooldown:
+            if em_cooldown:
+                if modo_versao == 'exigir_restrito':
+                    raise RuntimeError("Erro: Falha no login interno (cooldown ativo). Download abortado para evitar falhas em cascata.")
+            else:
                 if self.intranet_login and self.intranet_senha:
                     print(f"  [LATTES INTERNO] CV restrito/oculto (ID: {self.id_lattes}). Tentando login interno...")
                     sucesso_login = self._realizar_login_interno(self.intranet_login, self.intranet_senha, max_tentativas=2)
                     if sucesso_login:
                         print("  [LATTES INTERNO] Login interno realizado com sucesso (HTTP 200).")
                         id_interno = self.get_id_interno()
+                    elif modo_versao == 'exigir_restrito':
+                        raise RuntimeError("Erro: Falha no login interno ao tentar acessar CV restrito/oculto.")
                 else:
+                    if modo_versao == 'exigir_restrito':
+                        raise RuntimeError("Erro: Credenciais INTRANET-LOGIN/SENHA não encontradas no cofre de segredos.")
                     if self.verbose:
                         print("[Download REST] Aviso: Credenciais INTRANET não encontradas para tentar login em CV restrito.")
 
@@ -266,7 +277,8 @@ class LattesDownloader(Lattes):
                 if self.verbose:
                     print(f"[Download REST] Falha de conexão: {self.ocorrencia}")
         else:
-            self.ocorrencia = "Não foi possível converter o ID de 16 dígitos para o ID interno."
+            if not self.ocorrencia:
+                self.ocorrencia = "Não foi possível converter o ID de 16 dígitos para o ID interno."
             if self.verbose:
                 print(f"[Download REST] Erro: {self.ocorrencia}")
 

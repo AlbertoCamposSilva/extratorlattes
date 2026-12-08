@@ -178,10 +178,12 @@ DROP TABLE IF EXISTS lattes_dados_gerais;
         sigla_pais_nacionalidade VARCHAR,
         pais_nacionalidade VARCHAR,
         orcid VARCHAR,
-        pcd BOOLEAN
+        pcd BOOLEAN,
+        versao_cv VARCHAR
     );
-        
+
     COMMENT ON TABLE lattes_dados_gerais IS 'Armazena os dados gerais e cadastrais dos currículos Lattes.';
+    COMMENT ON COLUMN lattes_dados_gerais.versao_cv IS 'Versão do currículo obtida: privada (JSON com @CPF, @SEXO ou @RACA-OU-COR em DADOS-GERAIS) ou publica. NULL = não verificado (registros antigos).';
     COMMENT ON COLUMN lattes_dados_gerais.id_lattes IS 'Identificador único do Lattes (16 caracteres), chave primária.';
     COMMENT ON COLUMN lattes_dados_gerais.data_atualizacao IS 'Data e hora da última atualização do currículo na plataforma Lattes.';
     COMMENT ON COLUMN lattes_dados_gerais.nome_completo IS 'Nome completo do titular do currículo.';
