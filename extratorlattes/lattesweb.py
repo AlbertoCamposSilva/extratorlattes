@@ -146,6 +146,12 @@ class LattesDownloader(Lattes):
         LattesDownloader._ultima_falha_login = datetime.now()
         return False
 
+    def _descartar_curriculo(self):
+        """Esvazia zip, xml e json, para que um currículo rejeitado (ex.: versão pública) não seja gravado."""
+        self.zip = None
+        self.xml = None
+        self.json = None
+
     def _salvar_cookies_na_sessao(self):
         """Salva os cookies no cache local desta sessão (até 24 h), evitando login a cada requisição."""
         try:
@@ -242,6 +248,7 @@ class LattesDownloader(Lattes):
 
             if em_cooldown:
                 if modo_versao == 'exigir_restrito':
+                    self._descartar_curriculo()
                     raise RuntimeError("Erro: Falha no login interno (cooldown ativo). Download abortado para evitar falhas em cascata.")
             else:
                 if self.intranet_login and self.intranet_senha:
@@ -251,9 +258,11 @@ class LattesDownloader(Lattes):
                         print("  [LATTES INTERNO] Login interno realizado com sucesso (HTTP 200).")
                         id_interno = self.get_id_interno()
                     elif modo_versao == 'exigir_restrito':
+                        self._descartar_curriculo()
                         raise RuntimeError("Erro: Falha no login interno ao tentar acessar CV restrito/oculto.")
                 else:
                     if modo_versao == 'exigir_restrito':
+                        self._descartar_curriculo()
                         raise RuntimeError("Erro: Credenciais INTRANET-LOGIN/SENHA não encontradas no cofre de segredos.")
                     if self.verbose:
                         print("[Download REST] Aviso: Credenciais INTRANET não encontradas para tentar login em CV restrito.")
@@ -331,7 +340,9 @@ class LattesDownloader(Lattes):
                                     print("[Download REST] Credenciais INTRANET não encontradas. Prosseguindo com versão pública.")
 
                     elif modo_versao == 'exigir_restrito':
-                        # Modo 3: Comportamento restrito estrito (aborta se não conseguir autenticar)
+                        # Modo 3: Comportamento restrito estrito (aborta se não conseguir autenticar).
+                        # Toda saída sem versão restrita descarta zip, xml e json: o XML público já foi
+                        # carregado por get_xml() acima e não pode sobrar no objeto para o chamador gravar.
                         if self.intranet_login and self.intranet_senha:
                             sucesso_login = self._realizar_login_interno(self.intranet_login, self.intranet_senha, max_tentativas=2)
                             if sucesso_login:
@@ -342,26 +353,26 @@ class LattesDownloader(Lattes):
                                     if response.status_code == 200:
                                         self.zip = response.content
                                         if not self.get_xml():
-                                            self.zip = None
+                                            self._descartar_curriculo()
                                             raise RuntimeError("Erro desconhecido ao decodificar/re-validar o XML recuperado via REST.")
                                         if 'CPF=' not in self.xml and 'DATA-NASCIMENTO=' not in self.xml:
-                                            self.zip = None
+                                            self._descartar_curriculo()
                                             raise RuntimeError("Erro: Login reportou sucesso, mas o Lattes baixado continua sendo a versão pública (sem CPF/DATA-NASCIMENTO).")
                                     else:
                                         self.ocorrencia = f"Erro HTTP {response.status_code} no re-download REST."
-                                        self.zip = None
+                                        self._descartar_curriculo()
                                         return self.ocorrencia
                                 except Exception as e:
+                                    self._descartar_curriculo()
                                     if isinstance(e, RuntimeError):
                                         raise e
                                     self.ocorrencia = f"Falha na conexão REST durante o re-download: {str(e)}"
-                                    self.zip = None
                                     return self.ocorrencia
                             else:
-                                self.zip = None
+                                self._descartar_curriculo()
                                 raise RuntimeError("Erro: Falha no login interno. Download abortado para evitar sobrescrita com a versão pública.")
                         else:
-                            self.zip = None
+                            self._descartar_curriculo()
                             raise RuntimeError("Erro: Credenciais INTRANET-LOGIN/SENHA não encontradas no cofre de segredos. Download abortado.")
 
                 if self.verbose:
